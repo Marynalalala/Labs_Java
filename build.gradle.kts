@@ -1,20 +1,2 @@
-plugins {
-    id("java")
-}
-
-group = "ua.kpi.comsys"
-version = "1.0-SNAPSHOT"
-
-repositories {
-    mavenCentral()
-}
-
-dependencies {
-    testImplementation(platform("org.junit:junit-bom:6.0.0"))
-    testImplementation("org.junit.jupiter:junit-jupiter")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-}
-
-tasks.test {
-    useJUnitPlatform()
-}
+// Root project: each lab is configured in its own module (for example, lab2/build.gradle.kts).
+// Dependency versions come from the version catalog in gradle/libs.versions.toml.
