@@ -188,3 +188,105 @@ N = 9, тому V = 9 mod 3 = **0**.
 - **Потоки**: платформних потоків (пікове значення за `ThreadMXBean`) у пулових підходів 24, у Virtual Threads 15; віртуальні потоки в цей лічильник не входять, 10 000 одночасних запитів виконуються на невеликій кількості потоків-носіїв.
 - **Пам'ять**: використання купи в усіх підходів одного порядку (десятки МБ), значення залежить від моменту роботи збирача сміття.
 - **Висновок**: для блокуючого вводу-виводу (запити до зовнішніх сервісів) Virtual Threads дають таку ж просту синхронну модель коду, як `ThreadPoolExecutor`, але масштабуються на тисячі одночасних запитів без збільшення пулу.
+
+## Лабораторна робота №5: Інтероперабельність Java 25 та Kotlin
+
+Папка: [`lab5`](lab5)
+
+### Опис проєкту
+
+Модуль `lab5` це двошаровий мультимовний модуль: низькорівневий Java-репозиторій даних і високорівневий Kotlin-сервіс паралельної обробки на корутинах поверх віртуальних потоків Java 25. Тема варіанта: мультивалютний банківський агрегатор та оцінка ризиків.
+
+Java-частина (`ua.kpi.comsys.polyglot.java`):
+
+- `ConversionRequest`: record із компактним конструктором валідації (`NullPointerException` для валют, `IllegalArgumentException` для невід'ємної суми);
+- `RateFeePolicy`: record `(feePercent, isVip)`;
+- `JavaRateRepository`: `findExchangeRate` повертає `@Nullable BigDecimal` (імітація блокуючого запиту 150-250 мс, невідома пара дає `null`), `getFeePolicy` ніколи не повертає `null`;
+- `package-info.java`: пакет позначено `@NullMarked` (стандарт JSpecify), усі типи без `@Nullable` не можуть бути `null`.
+
+Kotlin-частина (`ua.kpi.comsys.polyglot.kotlin`):
+
+- `CurrencyRiskProcessor.processBatchConversions`: `coroutineScope` + `async` на `LoomDispatcher` (`Executors.newVirtualThreadPerTaskExecutor().asCoroutineDispatcher()`) + `awaitAll()`. `null` від репозиторію обробляється оператором Елвіса (`?: fallbackRate`);
+- `CurrencyRiskProcessor.convertBatchAsync`: Java-friendly фасад, що повертає `CompletableFuture`, з анотаціями `@JvmOverloads` (значення за замовчуванням) та `@Throws(IllegalArgumentException::class)`;
+- `CurrencyRiskProcessor.convertAsync`: статичний фасад у `companion object` з `@JvmStatic`, `@JvmOverloads`, `@Throws`, тож з Java викликається без `.Companion`;
+- `JavaRateRepositoryExtensions.kt`: extension-функція `JavaRateRepository.formattedHeader()`, з Java викликається як `JavaRateRepositoryExtensionsKt.formattedHeader(repo)`.
+
+Java-клієнт `ua.kpi.comsys.java.HybridApp` демонструє весь ланцюжок: Java-репозиторій, Kotlin extension, Kotlin-сервіс, асинхронний фасад зі значеннями за замовчуванням і статичний фасад.
+
+### Розрахунок варіанта
+
+`V = N mod 3`, де N це порядковий номер студента у списку групи (залікової книжки немає).
+
+N = 9, тому V = 9 mod 3 = **0**.
+
+Варіант 0: **Мультивалютний банківський агрегатор та оцінка ризиків**.
+
+### Структура
+
+- `lab5/src/main/java/ua/kpi/comsys/polyglot/java/`: `package-info.java`, `ConversionRequest`, `RateFeePolicy`, `JavaRateRepository`;
+- `lab5/src/main/kotlin/ua/kpi/comsys/polyglot/kotlin/`: `CurrencyRiskProcessor.kt`, `JavaRateRepositoryExtensions.kt`;
+- `lab5/src/main/java/ua/kpi/comsys/java/HybridApp.java`: головний клас клієнта;
+- `lab5/src/test/java/ua/kpi/comsys/polyglot/PolyglotInteropTest.java`: 23 юніт-тести JUnit 5;
+- `lab5/build.gradle.kts`: мультимовна збірка (плагіни `java`, `application`, Kotlin JVM);
+- `gradle/libs.versions.toml`: каталог версій (JUnit 5, Kotlin, kotlinx-coroutines, JSpecify).
+
+### Конфігурація Gradle
+
+- плагіни `java`, `application` та Kotlin JVM (через каталог версій: `alias(libs.plugins.kotlin.jvm)`);
+- JDK Toolchain 25 (`java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }`), Kotlin компілюється під той самий JDK;
+- залежності: `org.jspecify:jspecify`, `kotlinx-coroutines-core` та `kotlinx-coroutines-jdk8` (міст до `CompletableFuture`);
+- `mainClass = "ua.kpi.comsys.java.HybridApp"`;
+- прапорець компілятора `-Xnullability-annotations=@org.jspecify.annotations:strict`: порушення контракту JSpecify (наприклад, присвоєння `@Nullable` значення типу без `?`) є помилкою компіляції, а не попередженням.
+
+### Запуск тестів
+
+Вимоги: JDK 25. Gradle встановлювати не потрібно, використовується Gradle Wrapper.
+
+З кореня репозиторію:
+
+```
+./gradlew :lab5:test
+```
+
+Повна збірка модуля разом із тестами:
+
+```
+./gradlew :lab5:build
+```
+
+У Windows PowerShell: `.\gradlew :lab5:test` та `.\gradlew :lab5:build`.
+
+### Запуск Java-клієнта
+
+```
+./gradlew :lab5:run
+```
+
+Приклад виводу:
+
+```
+=== Java 25 - Kotlin Polyglot Interop Application ===
+Extension Result: [PROVIDER: FX-RISK-25]
+Processed result; [92.920000, 11387.750000, 121.70500000, 40.4000]
+VIP result (static facade): [92.920000, 11387.750000, 121.70500000, 20.200000]
+```
+
+### Перевірка версії байткоду (javap)
+
+Після `./gradlew :lab5:build`:
+
+```
+javap -v lab5/build/classes/kotlin/main/ua/kpi/comsys/polyglot/kotlin/*.class | grep "major version"
+```
+
+У PowerShell:
+
+```
+Get-ChildItem lab5\build\classes\kotlin\main\ua\kpi\comsys\polyglot\kotlin\*.class | ForEach-Object { javap -v $_.FullName | Select-String "major version" }
+```
+
+Результат для всіх згенерованих класів: `major version: 69` (байткод Java 25).
+
+### Перевірка null-safety
+
+Якщо в `CurrencyRiskProcessor.kt` замінити обробку `findExchangeRate(...) ?: fallbackRate` на присвоєння типу `BigDecimal` без обробки `null`, компіляція Kotlin завершується помилкою (`Type mismatch: inferred type is BigDecimal? but BigDecimal was expected`).
